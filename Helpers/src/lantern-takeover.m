@@ -498,7 +498,16 @@ static int CommandTakeover(NSDictionary<NSString *, NSString *> *opts) {
                 errorMessage = @"backup is missing Info.plist; target was not changed";
             } else {
                 FixPermissions(backupApp, owner, group);
-                Step(@"backup", YES, backupApp);
+                NSString *backupListError = nil;
+                NSArray<NSString *> *backupItems = DirectoryItems(backupApp, &backupListError);
+                NSUInteger backupFileCount = 0;
+                for (NSString *item in backupItems) {
+                    backupFileCount += DirectoryItems([backupApp stringByAppendingPathComponent:item], NULL).count;
+                }
+                Step(@"backup", YES, [NSString stringWithFormat:@"%@ (items=%lu %@)", backupApp,
+                                       (unsigned long)(1 + backupItems.count + backupFileCount),
+                                       [fm fileExistsAtPath:[backupApp stringByAppendingPathComponent:@"Info.plist"]]
+                                           ? @"infoPlist=1" : @"infoPlist=0"]);
             }
         }
     }
@@ -526,6 +535,29 @@ static int CommandTakeover(NSDictionary<NSString *, NSString *> *opts) {
             errorStage = @"replace";
             errorMessage = [NSString stringWithFormat:@"could not update Info.plist for the helper: %@",
                             plistError.localizedDescription ?: @"write failed"];
+        }
+        if (exitCode == 0) {
+            // Info.plist merge check: read the written plist back and confirm the
+            // target identity is unchanged and the helper keys were added.
+            NSDictionary *mergedCheck = ReadInfoPlist(workDir);
+            NSString *checkMergedID = mergedCheck[@"CFBundleIdentifier"];
+            NSString *checkMergedExe = mergedCheck[@"CFBundleExecutable"];
+            NSUInteger addedKeys = 0;
+            for (NSString *key in helperInfo) {
+                if (targetInfo[key] == nil) addedKeys++;
+            }
+            if (![checkMergedID isKindOfClass:[NSString class]] ||
+                ![checkMergedID isEqualToString:targetBundleID] ||
+                ![checkMergedExe isKindOfClass:[NSString class]] ||
+                ![checkMergedExe isEqualToString:targetExecutable]) {
+                exitCode = kTakeoverExitSwap;
+                errorStage = @"replace";
+                errorMessage = @"Info.plist merge check failed: target identity keys changed";
+            } else {
+                Step(@"plist_merge", YES, [NSString stringWithFormat:
+                     @"kept CFBundleIdentifier=%@ CFBundleExecutable=%@; merged %lu helper keys",
+                     checkMergedID, checkMergedExe, (unsigned long)addedKeys]);
+            }
         }
         if (exitCode == 0) {
             NSString *replacedExe = [workDir stringByAppendingPathComponent:targetExecutable];

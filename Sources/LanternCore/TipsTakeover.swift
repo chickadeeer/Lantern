@@ -42,6 +42,24 @@ public struct TipsTakeoverRecord: Codable, Hashable, Sendable {
         return try? decoder.decode(TipsTakeoverRecord.self, from: data)
     }
 
+    /// Rebuilds the record from the `.LanternTips` marker inside the taken-over
+    /// bundle. The Tips-slot helper runs with Tips' own data container, so the
+    /// record saved by the normal-signed helper is not there; the marker carries
+    /// the backup path so restore stays available from Tips.
+    public static func fromMarker(_ text: String, targetBundleID: String,
+                                  targetAppPath: String, installedExecutable: String,
+                                  markerPath: String, kernelCachePath: String) -> TipsTakeoverRecord? {
+        let lines = text.split(whereSeparator: \.isNewline).map(String.init)
+        guard lines.count >= 3, lines[0] == "LANTERN_TIPS_V1" else { return nil }
+        let helperID = lines[1]
+        let backupPath = lines[2]
+        guard !helperID.isEmpty, !backupPath.isEmpty else { return nil }
+        return TipsTakeoverRecord(targetBundleID: targetBundleID, targetAppPath: targetAppPath,
+                                  backupPath: backupPath, installedExecutable: installedExecutable,
+                                  helperBundleID: helperID, markerPath: markerPath,
+                                  kernelCachePath: kernelCachePath)
+    }
+
     public func save(to url: URL = TipsTakeoverRecord.defaultURL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)

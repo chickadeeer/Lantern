@@ -62,9 +62,28 @@ final class HelperModel: ObservableObject {
 
     func start() {
         ensureHelpers()
-        takeoverRecord = TipsTakeoverRecord.load()
+        takeoverRecord = TipsTakeoverRecord.load() ?? markerTakeoverRecord()
         loadRelease()
         refreshTargets()
+    }
+
+    /// When running from the Tips slot, the takeover record is rebuilt from the
+    /// `.LanternTips` marker in this bundle so restore stays available.
+    private func markerTakeoverRecord() -> TipsTakeoverRecord? {
+        let bundle = Bundle.main
+        guard bundle.bundleIdentifier == "com.apple.tips" else { return nil }
+        let markerURL = bundle.bundleURL.appendingPathComponent(".LanternTips")
+        guard let text = try? String(contentsOf: markerURL, encoding: .utf8) else { return nil }
+        let executable = (bundle.object(forInfoDictionaryKey: "CFBundleExecutable") as? String)
+            ?? bundle.bundleURL.lastPathComponent
+        guard let record = TipsTakeoverRecord.fromMarker(
+            text, targetBundleID: bundle.bundleIdentifier ?? HelperModel.defaultTargetBundleID,
+            targetAppPath: bundle.bundlePath, installedExecutable: executable,
+            markerPath: markerURL.path,
+            kernelCachePath: AppPaths.state.appendingPathComponent("kernelcache").path)
+        else { return nil }
+        try? record.save()
+        return record
     }
 
     func ensureHelpers() {

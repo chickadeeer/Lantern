@@ -17,7 +17,7 @@ keeping the helpers' existing entitlements.
 |---|---|
 | `lantern-helper` | Privileged operations: sign, install, swap, restore, list apps, clean uninstall. |
 | `lantern-coretrust` | Signing-only command line tool (Mach-O ad-hoc signing and CoreTrust multiple-signer bypass). Used by the helper and can be called directly. |
-| `lantern-takeover` | Stage 1 only (Lantern Helper bundle): kfd kernel step ported from TrollInstallerX, backs up and takes over a system app slot (default Tips), restores the backup. Needs `libxpf.dylib` next to it. |
+| `lantern-takeover` | Stage 1 only (Lantern Helper bundle): universal arm64 + arm64e binary with the kfd kernel step ported from TrollInstallerX. Backs up and takes over a system app slot (default Tips), restores the backup. Needs `libxpf.dylib` next to it. |
 | `libxpf.dylib` | Ported TrollInstallerX xpf library loaded by `lantern-takeover` via `@loader_path`. |
 
 ## `lantern-helper` commands
@@ -158,7 +158,18 @@ Runs the kernel step ported from TrollInstallerX (indirect kfd flow for arm64e
 on iOS 16.5.1 - 16.6.1), backs up a system app bundle into
 `<backup-dir>/<bundleID>-<UTCstamp>/<Name>.app`, and replaces the target
 executable with the Lantern Helper executable while keeping the target's
-identity, name and icons. Root access ends when the command exits.
+identity, name and icons. Root access ends when the command exits. The binary
+has arm64 and arm64e slices; `build-helpers.sh` links the arm64e slice with
+LLVM 24's `ld64.lld` (see `docs/DECISIONS.md`).
+
+Progress steps include `device_check`, `kernelcache`, `patchfind`, `kfd`,
+`unsandbox`, `resolve_target`, `backup` (detail includes the backup path, item
+count and `infoPlist=1`), `plist_merge` (read-back check that
+`CFBundleIdentifier` and `CFBundleExecutable` are unchanged and how many helper
+keys were added), `replace`, and `restore`. A failed merge rolls the backup
+back and exits 46. The takeover writes a `.LanternTips` marker with three
+lines: `LANTERN_TIPS_V1`, the helper bundle ID, and the backup path. The
+Swift layer uses the marker to rebuild the restore record when running as Tips.
 
 Every command prints one JSON object on stdout. Progress lines on stderr use
 `[step] <name> | ok=<0|1> | <detail>` and are copied into the attempt log.

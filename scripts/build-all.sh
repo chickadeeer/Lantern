@@ -70,6 +70,16 @@ unzip -l "$STAGE/LanternHelper/xtool/LanternHelper.ipa" | grep -E "Payload/[^/]+
     echo "ERROR: LanternHelper.ipa is missing the stage 1 takeover files" >&2
     exit 1
 }
+# Stage 1 must carry both arm64 and arm64e slices: the target iPhone SE 2 is
+# arm64e and the ported code has __arm64e__ paths.
+TAKEOVER_INFO="$(unzip -p "$STAGE/LanternHelper/xtool/LanternHelper.ipa" Payload/LanternHelper.app/lantern-takeover | file -)"
+echo "$TAKEOVER_INFO"
+for arch in arm64 arm64e; do
+    echo "$TAKEOVER_INFO" | grep -q "$arch" || {
+        echo "ERROR: lantern-takeover in LanternHelper.ipa has no $arch slice" >&2
+        exit 1
+    }
+done
 
 echo "== 6/6 Checksums, manifest, copy to LanternIPAs =="
 mkdir -p "$IPAS_DIR"

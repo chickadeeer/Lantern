@@ -271,6 +271,29 @@ final class TipsTakeoverTests: XCTestCase {
         XCTAssertTrue(FileManager.default.isExecutableFile(atPath: dest.appendingPathComponent("libxpf.dylib").path))
     }
 
+    func testMarkerRecordRebuildsRestoreInfo() {
+        let marker = "LANTERN_TIPS_V1\ncom.lantern.helper\n/var/mobile/Containers/Data/Application/ABC/Documents/State/TipsBackup/com.apple.tips-1/Tips.app\n"
+        let record = TipsTakeoverRecord.fromMarker(marker,
+            targetBundleID: "com.apple.tips",
+            targetAppPath: "/Applications/Tips.app",
+            installedExecutable: "Tips",
+            markerPath: "/Applications/Tips.app/.LanternTips",
+            kernelCachePath: "/docs/kernelcache")
+        XCTAssertEqual(record?.targetBundleID, "com.apple.tips")
+        XCTAssertEqual(record?.targetAppPath, "/Applications/Tips.app")
+        XCTAssertEqual(record?.backupPath,
+                       "/var/mobile/Containers/Data/Application/ABC/Documents/State/TipsBackup/com.apple.tips-1/Tips.app")
+        XCTAssertEqual(record?.helperBundleID, "com.lantern.helper")
+        XCTAssertEqual(record?.installedExecutable, "Tips")
+        XCTAssertEqual(record?.isActive, true)
+        XCTAssertNil(TipsTakeoverRecord.fromMarker("wrong\ncom.lantern.helper\n/backup",
+            targetBundleID: "com.apple.tips", targetAppPath: "/Applications/Tips.app",
+            installedExecutable: "Tips", markerPath: "/m", kernelCachePath: "/k"))
+        XCTAssertNil(TipsTakeoverRecord.fromMarker("LANTERN_TIPS_V1\n\n/backup",
+            targetBundleID: "com.apple.tips", targetAppPath: "/Applications/Tips.app",
+            installedExecutable: "Tips", markerPath: "/m", kernelCachePath: "/k"))
+    }
+
     func testTakeoverRecordCodableRoundTrip() throws {
         let record = TipsTakeoverRecord(targetBundleID: "com.apple.tips",
                                         targetAppPath: "/Applications/Tips.app",

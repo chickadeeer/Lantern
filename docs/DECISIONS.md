@@ -135,23 +135,46 @@ while building, and questions that still need the user's answer.
   on stdout; `[step] name | ok=N | detail` lines on stderr that the Swift
   layer records into the attempt log; exit codes 2 bad args, 40 unsupported
   device, 41 kernelcache failure, 42 patchfinder failure, 43 kfd failure, 45
-  target/backup failure, 46 swap failure. The kernel step only lifts the
+  target/backup failure, 46 swap/merge failure. The kernel step only lifts the
   sandbox for the process with `mac_label_set`; it does not change uid or
   leave root active. Kernelcache is downloaded by `grab_kernelcache`
   (`libgrabkernel2`) to `Documents/State/kernelcache`. The tool vnode-redirects
   a work directory onto the target app bundle (default `/Applications/Tips.app`,
   or a resolved `--target-path`).
+- **arm64e slice**: `lantern-takeover` is a universal binary with arm64 and
+  arm64e slices. The ported code has `#ifdef __arm64e__` paths (`info.c`,
+  `kernel.c`, `primitives.c`) and the target iPhone SE 2 is arm64e, so both
+  slices are required. The Swift toolchain's `ld64.lld` (LLVM 21, from the
+darwin SDK artifact) cannot link arm64e objects that use
+  `ARM64_RELOC_AUTHENTICATED_POINTER` relocations (`INVALID relocation has
+  width 8 bytes, but must be 0 bytes`). LLVM 24's `ld64.lld` links arm64e and
+  writes authenticated chained fixups. `scripts/fetch-lld24.sh` downloads the
+  apt.llvm.org Debian trixie snapshot packages `lld-24` and `libllvm24` and
+  extracts them to `~/.local/llvm24` (user-level, no sudo, no system change);
+  `build-helpers.sh` uses it for the arm64e slice only. Each slice is linked
+  and ad-hoc signed separately with `host_sign`, then `scripts/fat_macho.py`
+  combines them into the fat binary. Exploit objects, slices and the fat
+  binary stay in `~/.cache/lantern-exploit-build`. `build-all.sh` checks that
+  the IPA's `lantern-takeover` has both slices.
 - **Tips takeover**: before the swap the complete original bundle is copied to
   `Documents/State/TipsBackup/<bundleID>-<UTCstamp>/Tips.app`. The target's
   `Info.plist` keeps Tips identity, name and icons, while the helper's UI keys
-  are merged in when missing; the target executable is replaced with the
-  `LanternHelper` executable; `lantern-helper`, `lantern-coretrust`,
-  `lantern-takeover` and `libxpf.dylib` are copied into the target bundle so
-  stage 2 works from the Tips slot; a `.LanternTips` marker is written. Restore
-  copies the backup back with the same kernel step and removes the marker. The
-  takeover record is saved to `Documents/State/tips-takeover.json` and removed
-  after a successful restore. `libxpf.dylib` is linked with `@loader_path`, so
-  it must sit next to `lantern-takeover` (it does in both bundles/folders).
+  are merged in when missing; the merged plist is read back and checked (log
+  step `plist_merge`: `CFBundleIdentifier` and `CFBundleExecutable` unchanged,
+  helper keys added; failure rolls the backup back with exit 46). The `backup`
+  step logs the backup path, item count and `infoPlist=1`. The target
+  executable is replaced with the `LanternHelper` executable;
+  `lantern-helper`, `lantern-coretrust`, `lantern-takeover` and `libxpf.dylib`
+  are copied into the target bundle so stage 2 works from the Tips slot; a
+  `.LanternTips` marker is written with three lines (`LANTERN_TIPS_V1`,
+  helper bundle ID, backup path). Restore copies the backup back with the same
+  kernel step and removes the marker. The takeover record is saved to
+  `Documents/State/tips-takeover.json` and removed after a successful restore.
+  The Tips-slot helper runs with Tips' data container, so on launch as Tips it
+  rebuilds the restore record from the `.LanternTips` marker
+  (`TipsTakeoverRecord.fromMarker`) when `tips-takeover.json` is not in that
+  container. `libxpf.dylib` is linked with `@loader_path`, so it must sit next
+  to `lantern-takeover` (it does in both bundles/folders).
 - **Stage 2**: `HelperModel.confirmInstallLantern` writes
   `Documents/State/bootstrap.done` before installing so `InstallerPolicy` uses
   CoreTrust first with ad-hoc fallback per app, then calls the same
@@ -166,7 +189,17 @@ while building, and questions that still need the user's answer.
 - **Test order** (only on a stock, empty phone after user approval): normal
   signer install of Lantern Helper → stage 1 + restore check → stage 2 install
   of Lantern → Victim swap/restore → Tips swap with Lantern. The current
-  jailbroken phone is not touched.
+  jailbroken phone is not touched. Step-by-step checks, expected results and
+  confirming log lines are in `docs/DEVICE_TEST_CHECKLIST.md`.
+- **Release status**: release `v1.1.0` on `chickadeeer/LanternIPAs` is marked
+  pre-release pending the device test because it contains the kernel exploit
+  code. No new release is published until the device test passes and the user
+  approves. Rebuilt pre-release assets can be uploaded to the same `v1.1.0`
+  pre-release while it is pending.
+- **Antivirus**: Defender and similar tools may quarantine `lantern-takeover`,
+  kfd objects or `LanternHelper.ipa`. This is a known false positive from the
+  ported kernel code, not a Lantern payload. The README says so and says not
+  to add antivirus exclusions to any system.
 - **Credits**: `THIRD_PARTY_NOTICES.md` added; About screens in both apps and
   the README credit TrollInstallerX (MIT) and kfd.
 
@@ -197,17 +230,20 @@ while building, and questions that still need the user's answer.
 
 ## Current status
 
-- Root package: 78 Linux tests pass (`swift test`, includes
+- Root package: 79 Linux tests pass (`swift test`, includes
   `TipsTakeoverTests`).
 - Helper package: 4 Linux tests pass.
 - Stage 1 kernel step ported from TrollInstallerX builds into
-  `lantern-takeover` (arm64 Mach-O, links `@loader_path/libxpf.dylib`), bundled
-  in Lantern Helper only. `bash scripts/build-all.sh` builds helpers, both
-  IPAs, checks helper presence, and copies outputs plus checksums and manifest
-  to `LanternIPAs`.
+  `lantern-takeover` (universal arm64 + arm64e Mach-O, links
+  `@loader_path/libxpf.dylib`), bundled in Lantern Helper only.
+  `bash scripts/build-all.sh` builds helpers, both IPAs, checks helper presence
+  and that the bundled takeover has both slices, and copies outputs plus
+  checksums and manifest to `LanternIPAs`.
+- Release `v1.1.0` is marked pre-release pending the device test. No new
+  release until the device test passes and the user approves.
 - No device test of stage 1 or stage 2 yet; the current phone is not touched.
   Device tests wait for the user's approval of the restore and the test plan
-  on a stock, empty phone.
+  on a stock, empty phone. See `docs/DEVICE_TEST_CHECKLIST.md`.
 - No on-device run yet: no USB device is visible to WSL (`xtool devices` waits).
   Helper runtime behavior (MCM/LS registration, CoreTrust template extraction,
   CoreTrust multiple-signer validation, ad-hoc custom trust, swaps, restores,
