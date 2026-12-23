@@ -8,6 +8,7 @@ struct AppsView: View {
     @State private var showImporter = false
     @State private var selection = Set<String>()
     @State private var detailIPA: LocalIPA?
+    @State private var showAbout = false
 
     var body: some View {
         NavigationStack {
@@ -64,8 +65,9 @@ struct AppsView: View {
             }
             .navigationTitle("Apps")
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
+                ToolbarItemGroup(placement: .navigationBarLeading) {
                     Button("Import") { showImporter = true }
+                    Button("About") { showAbout = true }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Queue selected") {
@@ -81,6 +83,9 @@ struct AppsView: View {
                 case .success(let urls): model.importFiles(urls)
                 case .failure(let error): model.banner = "Import failed: \(error.localizedDescription)"
                 }
+            }
+            .sheet(isPresented: $showAbout) {
+                AboutView()
             }
             .sheet(item: $detailIPA) { ipa in
                 IPAInspectView(ipa: ipa)

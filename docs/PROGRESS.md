@@ -22,50 +22,86 @@ Running log of what is built, what passes, what fails, and what needs the user.
   - `lantern-helper`: `list-apps`, `sign`, `install`, `swap`, `restore`,
     `uninstall`, `version`.
   - `lantern-coretrust`: standalone signing CLI (`version`, `sign`).
-  - Both are arm64 Mach-O executables for iOS 16+, each signed ad-hoc at
-    build time with its own entitlements plist in `Helpers/entitlements/`.
+  - `lantern-takeover` (stage 1, new): `version`, `takeover`, `restore`.
+    Runs the kernel step ported from TrollInstallerX (kfd indirect flow,
+    arm64e iOS 16.5.1 - 16.6.1), downloads the kernelcache into
+    `Documents/State/kernelcache`, backs up the target bundle to
+    `Documents/State/TipsBackup/<bundle>-<stamp>/Tips.app`, merges the helper
+    UI keys into the target `Info.plist`, replaces the target executable with
+    the Lantern Helper executable, copies `lantern-helper`,
+    `lantern-coretrust`, `lantern-takeover` and `libxpf.dylib` into the target
+    bundle, writes `.LanternTips`, and restores the backup on `restore`. Root
+    access ends when the command exits; no uid change, no general jailbreak.
+    Arm64 Mach-O, 255,764 B, links `@loader_path/libxpf.dylib`.
+  - All three are arm64 Mach-O executables for iOS 16+, each signed ad-hoc at
+    build time with its own entitlements plist in `Helpers/entitlements/`
+    (`lantern-takeover.plist` is empty).
+  - Stage 1 sources ported from TrollInstallerX (MIT, commit `863f3b7`) live
+    in `Helpers/exploit/tix/` with `LICENSE.md` and `PROVENANCE.md`;
+    `THIRD_PARTY_NOTICES.md` has the full notices.
   - CoreTrust template is extracted on the device from an Apple-signed binary
     (Tips first), cached as `Documents/State/appstore-template.bin` (`LNTT`
     format), and reused. No template bytes are shipped in the repo.
   - Ad-hoc path registers apps as `System`, or `User` when AppSync is present.
   - The generated signing identity lives only in gitignored
     `Helpers/build/generated/lantern_identity.h`.
-- **Lantern app** (`Sources/Lantern`): tabs Apps, Repos, Queue, Swaps, Logs.
-  Installs and swaps now call the bundled helper; every attempt gets its own
-  JSON-lines log. Swaps show detected targets from the helper (Tips default
-  selection), keep backups, and have restore plus clean uninstall.
-- **Lantern Helper app** (`LanternHelper/`): fetches the latest release from
-  `chickadeeer/LanternIPAs`, picks an `.ipa` asset, verifies SHA-256 from the
-  `.sha256` asset or `lantern-manifest.json` (fail closed when no hash),
-  inspects and shows entitlements (marking risky keys), lets the user pick a
-  target (Tips default; Victim test app highlighted; custom bundle ID
-  allowed), asks for confirmation, backs up the target and replaces it
-  (CoreTrust first, ad-hoc fallback), and offers restore plus log export. A
-  direct `https://` URL + SHA-256 fallback is included for when the repo has
-  no release yet.
-- **IPAs** (built with `bash scripts/build-all.sh`):
-  - `Lantern.ipa` — 849,957 bytes, SHA-256
-    `9411f31b4694d386978bb8edcfbc1e584252034d9c165af50e76ae1b1450f513`.
-  - `LanternHelper.ipa` — 692,036 bytes, SHA-256
-    `fcb51b4815891147200a839bbf940bb28b772b7f3731646ca2eb7269e11ab805`.
+- **Lantern app** (`Sources/Lantern`): tabs Apps, Repos, Queue, Swaps, Logs,
+  plus an About sheet that credits TrollInstallerX and kfd. Installs and swaps
+  call the bundled helper; every attempt gets its own JSON-lines log. Swaps
+  show detected targets from the helper (Tips default selection), keep
+  backups, and have restore plus clean uninstall.
+- **Lantern Helper app** (`LanternHelper/`): two-stage flow in the UI.
+  - Stage 1 section: "Back up Tips and take over Tips" (confirmation dialog,
+    runs `TipsTakeoverEngine`/`lantern-takeover`, shows steps), backup path,
+    and "Restore original Tips from backup". Shows when the app is running as
+    Tips.
+  - Stage 2 section: installs the verified `Lantern.ipa`
+    (`com.lantern.installer`) through `InstallerEngine` with CoreTrust first
+    and ad-hoc fallback per app, after writing `Documents/State/bootstrap.done`;
+    Lantern is not re-signed after install.
+  - About and credits section (TrollInstallerX, kfd, notices pointer).
+  - Existing flows kept: releases from `chickadeeer/LanternIPAs`, SHA-256
+    verification, inspection, target picker (Tips default, Victim
+    highlighted), backup/replace/restore, log export, direct URL fallback.
+- **Landing engine** (`Sources/LanternCore/TipsTakeover.swift`,
+  `Credits.swift`, `LogStore.startCustomAttempt`): `TipsTakeoverRecord`
+  (`Documents/State/tips-takeover.json`), `TipsTakeoverClient` for
+  `lantern-takeover`, `TipsTakeoverEngine` with JSONL attempt logs, step
+  parsing from stderr, outcome, panic scan and record removal on restore.
+- **Docs**: new `README.md`, `THIRD_PARTY_NOTICES.md`,
+  `Helpers/exploit/tix/PROVENANCE.md`, updated `docs/DECISIONS.md`,
+  `docs/HELPER_CONTRACT.md` (lantern-takeover section) and this file.
+- **IPAs** (built with `bash scripts/build-all.sh` in WSL cache):
+  - `Lantern.ipa` — 909,260 bytes, SHA-256
+    `46799a19bf925b7d4333908687e0bc77c5443b4c7e516cf25c1becc0346ee0b0`.
+  - `LanternHelper.ipa` — 946,364 bytes, SHA-256
+    `24cb928dcf3319f306eea79df0974bf24e0a7f7c9904bd88f7df2bad11e158cb`.
   - Both IPAs are unsigned. Both contain `Payload/<App>.app/lantern-helper` and
-    `lantern-coretrust` with executable permissions, plus `Info.plist`.
+    `lantern-coretrust`; `LanternHelper.ipa` also contains `lantern-takeover`
+    (255,764 B) and `libxpf.dylib` (372,096 B).
   - Copies of both IPAs, `.sha256` files and `lantern-manifest.json` are in
-    `C:\Users\Chickadee\Downloads\LanternIPAs`, committed, pushed and
-    published as release `v1.0.0`.
+    `C:\Users\Chickadee\Downloads\LanternIPAs` and are part of this scope's
+    push (release `v1.1.0`).
 
 ### Passes
 
-- Root package: `swift test --scratch-path /tmp/lantern-main` → **69 tests,
+- Root package: `swift test --scratch-path /tmp/lantern-main` → **78 tests,
   0 failures** (includes helper fallback, ad-hoc entitlement stripping, swap
   logging, restore, uninstall, installer first-install ad-hoc, helper
-  installer tests).
+  installer tests, and the new `TipsTakeoverTests`: command args, takeover
+  JSON/stderr parsing, exit-code mapping, record save/remove, engine logging,
+  optional stage 1 helper install).
 - Lantern Helper package: `swift test --scratch-path /tmp/lantern-helper-tests`
   → **4 tests, 0 failures**.
-- `bash scripts/build-helpers.sh` → exit 0; both helpers report as arm64 Mach-O
-  executables and are ad-hoc signed with their entitlement slots.
-- `bash scripts/build-all.sh` → exit 0; both IPAs written, helper presence in
-  both IPAs checked, checksums and manifest generated.
+- `bash scripts/build-helpers.sh` → exit 0; all three binaries report as arm64
+  Mach-O executables and are ad-hoc signed with their entitlement slots.
+- `bash scripts/build-all.sh` → exit 0; both IPAs built in
+  `~/.cache/lantern-build/Lantern` (staging moved off `/mnt/c` because Windows
+  Defender deletes kfd objects and `lantern-takeover` there), helper presence
+  checked (takeover + libxpf in Lantern Helper only), checksums and manifest
+  generated. Fixed during integration: staging folder must be named `Lantern`
+  for the helper package's package identity, and must include `Tests/` and
+  `LanternHelper/Tests/`.
 - Fixed during integration: `InstallerEngine.validateBundle` appended the
   IPA-relative main executable path to the bundle path twice. It now resolves
   the executable inside the extracted bundle.
@@ -87,18 +123,36 @@ Running log of what is built, what passes, what fails, and what needs the user.
 - Both repos are pushed and release `v1.0.0` is published. See the push and
   release log below.
 
+### Stage 1 / stage 2: unverified and blocked
+
+- **No device test of stage 1 or stage 2.** Per the scope, the current
+  jailbroken phone is not touched. Testing waits for the user's approval of
+  the restore and the test plan on a stock, empty phone.
+- `lantern-takeover` is arm64 only (TrollInstallerX builds arm64e for arm64e
+  devices); the target iPhone SE 2 is arm64e, so an arm64e slice may be needed
+  before device testing. It has not been run on any device.
+- Stage 1 relies on a normal-signed helper (privileged entitlements stripped)
+  running the kfd kernel step to write into Tips. The device check in
+  `lantern-takeover` requires arm64e and iOS 16.5.1 - 16.6.1; iOS 16.6.1 is in
+  range but unverified.
+- Stage 2 depends on the Tips-occupying helper being able to register and
+  install apps (see the open question in `AGENTS.md`). Unverified.
+- Backup/restore of the real Tips bundle, kernelcache download, Info.plist
+  merge and the `.LanternTips` marker are implemented but have never run on
+  iOS.
+
 ### Needs the user
 
-1. **Device test:** connect the iPhone SE 2 (iOS 16.6.1, rootless) and install
-   the IPAs. Test order: install Lantern (first install is ad-hoc), check
-   `list-apps`/Victim, swap Victim with Lantern Helper, verify Victim opens,
-   then test Tips. Check log export if anything fails.
+1. **Approve restore + test plan and provide a stock, empty phone** (test
+   order: install Lantern Helper with a normal signer → stage 1 + confirm Tips
+   is the helper and restore works → stage 2 install Lantern → Victim
+   swap/restore → then Tips with Lantern).
 2. **App icon:** still needed; no icon is generated.
 3. **Helper entitlements review:** the helper binaries carry privileged
    entitlements (listed in `docs/DECISIONS.md`) because they perform container
-   and LaunchServices operations. The main apps request none. If the phone's
-   jailbreak/install path does not accept these for helpers, we need to adjust
-   the helper signing or spawn approach.
+   and LaunchServices operations. The main apps request none. A normal signer
+   strips them; stage 1 compensates with the kernel step and stage 2 relies on
+   the Tips slot. Needs device confirmation.
 
 ## Push and release log
 

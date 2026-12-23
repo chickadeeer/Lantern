@@ -237,6 +237,27 @@ public enum HelperCommand {
     public static func uninstall(bundleID: String) -> [String] {
         ["uninstall", "--bundle", bundleID]
     }
+
+    /// Stage 1: back up a system app (default Tips) and put Lantern Helper in
+    /// its slot with the kernel step. Runs through the bundled lantern-takeover.
+    public static func takeover(targetBundleID: String, helperApp: String, backupDir: String,
+                                workDir: String, kernelCache: String,
+                                targetPath: String? = nil) -> [String] {
+        var args = ["takeover", "--target-bundle", targetBundleID, "--helper-app", helperApp,
+                    "--backup-dir", backupDir, "--work-dir", workDir,
+                    "--kernel-cache", kernelCache]
+        if let targetPath { args += ["--target-path", targetPath] }
+        return args
+    }
+
+    /// Restores the original bundle saved by the Tips takeover.
+    public static func restoreTips(targetBundleID: String, backup: String, workDir: String,
+                                   kernelCache: String, targetPath: String? = nil) -> [String] {
+        var args = ["restore", "--target-bundle", targetBundleID, "--backup", backup,
+                    "--work-dir", workDir, "--kernel-cache", kernelCache]
+        if let targetPath { args += ["--target-path", targetPath] }
+        return args
+    }
 }
 
 // MARK: - Client
@@ -381,6 +402,11 @@ public struct HelperClient: Sendable {
 public enum HelperInstaller {
     public static let helperName = "lantern-helper"
     public static let coreTrustName = "lantern-coretrust"
+    /// Stage 1 kernel-step binary. Bundled in Lantern Helper only.
+    public static let takeoverName = "lantern-takeover"
+    /// Ported TrollInstallerX xpf library loaded by lantern-takeover from its
+    /// own folder. Bundled in Lantern Helper only.
+    public static let xpfLibraryName = "libxpf.dylib"
 
     /// Candidate locations for a helper resource inside an app bundle.
     public static func candidateURLs(named name: String, bundle: Bundle) -> [URL] {
@@ -429,6 +455,13 @@ public enum HelperInstaller {
         }
         _ = try installHelper(from: coreSrc, named: coreTrustName, destinationDirectory: destinationDirectory)
         let helper = try installHelper(from: helperSrc, named: helperName, destinationDirectory: destinationDirectory)
+        // Stage 1 files are optional: only Lantern Helper bundles them.
+        if let takeoverSrc = bundledHelperURL(named: takeoverName, bundle: bundle) {
+            _ = try installHelper(from: takeoverSrc, named: takeoverName, destinationDirectory: destinationDirectory)
+            if let xpfSrc = bundledHelperURL(named: xpfLibraryName, bundle: bundle) {
+                _ = try installHelper(from: xpfSrc, named: xpfLibraryName, destinationDirectory: destinationDirectory)
+            }
+        }
         return helper
     }
 

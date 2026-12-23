@@ -42,6 +42,13 @@ final class HelperModel: ObservableObject {
     @Published var helperStatus: String?
     @Published var exportedLog: URL?
     @Published var lastLogFile: URL?
+    // Stage 1 (take over Tips) and stage 2 (install Lantern) state.
+    @Published var takeoverRecord: TipsTakeoverRecord?
+    @Published var takeoverReport: TipsTakeoverReport?
+    @Published var installReport: InstallReport?
+    @Published var showTakeoverConfirmation = false
+    @Published var showRestoreTipsConfirmation = false
+    @Published var showInstallLanternConfirmation = false
 
     static let defaultTargetBundleID = "com.apple.tips"
     static let victimBundleID = "com.lantern.victim"
@@ -55,6 +62,7 @@ final class HelperModel: ObservableObject {
 
     func start() {
         ensureHelpers()
+        takeoverRecord = TipsTakeoverRecord.load()
         loadRelease()
         refreshTargets()
     }
@@ -369,6 +377,164 @@ final class HelperModel: ObservableObject {
                     self.statusMessage = ""
                 }
                 self.lastLogFile = report.logFile
+                self.exportLogs()
+                self.refreshTargets()
+            }
+        }
+    }
+
+    // MARK: Stage 1 - take over Tips
+
+    /// True when the app is running from the Tips slot (stage 1 finished).
+    var isRunningAsTips: Bool {
+        Bundle.main.bundleIdentifier == "com.apple.tips"
+    }
+
+    var takeoverExecutableURL: URL {
+        AppPaths.helpers.appendingPathComponent(HelperInstaller.takeoverName)
+    }
+
+    var takeoverExecutableAvailable: Bool {
+        FileManager.default.isExecutableFile(atPath: takeoverExecutableURL.path)
+    }
+
+    var canTakeoverTips: Bool {
+        !busy && helperClient != nil && takeoverExecutableAvailable && takeoverRecord?.isActive != true
+    }
+
+    var canRestoreTips: Bool {
+        !busy && takeoverRecord?.isActive == true
+    }
+
+    func requestTakeoverTips() {
+        guard canTakeoverTips else {
+            errorMessage = takeoverExecutableAvailable
+                ? "Finish the current action first."
+                : "The bundled stage 1 binary (lantern-takeover) is missing."
+            return
+        }
+        showTakeoverConfirmation = true
+    }
+
+    /// Runs the kfd kernel step and puts Lantern Helper into the Tips slot.
+    func confirmTakeoverTips() {
+        guard canTakeoverTips else { return }
+        busy = true
+        errorMessage = nil
+        takeoverReport = nil
+        installReport = nil
+        statusMessage = "Backing up Tips, then taking over Tips with the kernel step…"
+        let helperAppURL = Bundle.main.bundleURL
+        let logStore = self.logStore
+        Task.detached(priority: .userInitiated) {
+            let engine = TipsTakeoverEngine(logStore: logStore)
+            let report = engine.takeover(helperAppURL: helperAppURL,
+                                         targetBundleID: HelperModel.defaultTargetBundleID)
+            await MainActor.run {
+                self.busy = false
+                self.takeoverReport = report
+                self.lastLogFile = report.logFile
+                if report.outcome == .success, let record = report.record {
+                    self.takeoverRecord = record
+                    self.statusMessage = "Tips now runs Lantern Helper. Backup: \(record.backupPath). Open Tips to continue with stage 2."
+                } else {
+                    self.errorMessage = report.errorMessage ?? "Tips takeover failed"
+                    self.statusMessage = ""
+                }
+                self.exportLogs()
+                self.refreshTargets()
+            }
+        }
+    }
+
+    func requestRestoreTips() {
+        guard canRestoreTips else { return }
+        showRestoreTipsConfirmation = true
+    }
+
+    /// Restores the original Tips bundle from the backup.
+    func confirmRestoreTips() {
+        guard let record = takeoverRecord, record.isActive, !busy else { return }
+        busy = true
+        errorMessage = nil
+        takeoverReport = nil
+        statusMessage = "Restoring the original Tips from backup…"
+        let logStore = self.logStore
+        Task.detached(priority: .userInitiated) {
+            let engine = TipsTakeoverEngine(logStore: logStore)
+            let report = engine.restore(record: record)
+            await MainActor.run {
+                self.busy = false
+                self.takeoverReport = report
+                self.lastLogFile = report.logFile
+                if report.outcome == .success {
+                    self.takeoverRecord = TipsTakeoverRecord.load()
+                    self.statusMessage = "Original Tips restored from backup."
+                } else {
+                    self.errorMessage = report.errorMessage ?? "Tips restore failed"
+                    self.statusMessage = ""
+                }
+                self.exportLogs()
+                self.refreshTargets()
+            }
+        }
+    }
+
+    // MARK: Stage 2 - install Lantern
+
+    var isLanternIPASelected: Bool {
+        inspection?.bundleIdentifier == "com.lantern.installer"
+    }
+
+    var canInstallLantern: Bool {
+        !busy && verified != nil && inspection?.errors.isEmpty == true &&
+            isLanternIPASelected && helperClient != nil
+    }
+
+    func requestInstallLantern() {
+        guard canInstallLantern else { return }
+        showInstallLanternConfirmation = true
+    }
+
+    /// Installs the verified Lantern.ipa through the helper: CoreTrust first,
+    /// ad-hoc fallback per app. Lantern is not re-signed after install.
+    func confirmInstallLantern() {
+        guard canInstallLantern, let verified, let inspection else { return }
+        busy = true
+        errorMessage = nil
+        installReport = nil
+        takeoverReport = nil
+        statusMessage = "Installing Lantern (CoreTrust first, ad-hoc fallback)…"
+        let logStore = self.logStore
+        let ipaURL = verified.fileURL
+        let helperURL = AppPaths.helpers.appendingPathComponent(HelperInstaller.helperName)
+        let appName = inspection.displayName
+        let bundleID = inspection.bundleIdentifier
+        Task.detached(priority: .userInitiated) {
+            // Lantern Helper now occupies a system app slot, so CoreTrust can
+            // run first. Record that bootstrap state before the install.
+            try? FileManager.default.createDirectory(at: AppPaths.state, withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: AppPaths.bootstrapMarker.path) {
+                try? Data("Lantern Helper occupies a system app slot; CoreTrust can run first.\n".utf8)
+                    .write(to: AppPaths.bootstrapMarker, options: .atomic)
+            }
+            let config = InstallerConfiguration(paths: [.coretrust, .adhoc],
+                                                helperExecutable: helperURL,
+                                                templateFile: AppPaths.templateCache)
+            let engine = InstallerEngine(logStore: logStore, configuration: config)
+            let report = engine.install(ipaURL: ipaURL, appName: appName, bundleIdentifier: bundleID)
+            await MainActor.run {
+                self.busy = false
+                self.installReport = report
+                self.lastLogFile = report.logFile
+                if report.outcome == .success {
+                    self.stage = .done
+                    self.statusMessage = "Lantern installed via \(report.usedPath?.displayName ?? "?"). Lantern is not re-signed after install."
+                } else {
+                    self.stage = .failed
+                    self.errorMessage = report.errorMessage ?? "Lantern install failed"
+                    self.statusMessage = ""
+                }
                 self.exportLogs()
                 self.refreshTargets()
             }

@@ -217,6 +217,52 @@ public final class LogStore {
         return handle
     }
 
+    /// Creates a fresh attempt file for a non-IPA attempt (for example the
+    /// Tips takeover kernel step). Same JSON-lines format as an install log.
+    public func startCustomAttempt(inputPath: String, label: String, sha256: String,
+                                   environment: EnvironmentInfo, appName: String? = nil,
+                                   bundleIdentifier: String? = nil) throws -> AttemptLogHandle {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let now = Date()
+        let suffix = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(6)).lowercased()
+        let id = "\(Self.utcStamp(now))-\(suffix)"
+        let url = directory.appendingPathComponent("attempt-\(id).jsonl")
+        let handle = AttemptLogHandle(id: id, fileURL: url)
+        cappedHandles.remove(id)
+
+        var fields: [String: String] = [
+            "attemptId": id,
+            "inputPath": inputPath,
+            "label": label,
+            "sha256": sha256,
+            "logFile": url.path,
+        ]
+        if let appName { fields["appName"] = appName }
+        if let bundleIdentifier { fields["bundleIdentifier"] = bundleIdentifier }
+        let started = LogEvent(timestamp: now, kind: LogKind.attemptStarted,
+                               message: "\(label) attempt started", fields: fields)
+        try appendRaw(try encodeLine(started), to: url)
+
+        var envFields: [String: String] = [
+            "environment": jsonString(environment),
+            "appVersion": environment.appVersion,
+            "systemName": environment.systemName,
+            "systemVersion": environment.systemVersion,
+            "deviceModel": environment.deviceModel,
+            "machineIdentifier": environment.machineIdentifier,
+            "jailbreakRootExists": environment.jailbreakRootExists ? "true" : "false",
+            "jailbreakRoot": environment.jailbreakRoot,
+            "hostName": environment.hostName,
+            "locale": environment.locale,
+            "timeZone": environment.timeZone,
+        ]
+        envFields = envFields.filter { !$0.value.isEmpty }
+        let env = LogEvent(timestamp: now, kind: LogKind.environment,
+                           message: "Environment snapshot", fields: envFields)
+        try appendRaw(try encodeLine(env), to: url)
+        return handle
+    }
+
     /// Appends one event as a compact JSON line. Respects the per-file cap.
     public func append(_ event: LogEvent, to handle: AttemptLogHandle) throws {
         if cappedHandles.contains(handle.id) { return }

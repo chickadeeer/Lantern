@@ -4,3 +4,5 @@ product: LanternHelper
 resources:
   - Resources/lantern-helper
   - Resources/lantern-coretrust
+  - Resources/lantern-takeover
+  - Resources/libxpf.dylib

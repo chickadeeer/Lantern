@@ -1,9 +1,10 @@
 # Lantern helper contract
 
-Lantern and Lantern Helper both use two bundled helper binaries. They are
-built from `Helpers/src` and copied into each app bundle as resources. On
-first use the app copies them into its own `Documents/State/Helpers`
-folder and marks them executable.
+Lantern and Lantern Helper both use two bundled helper binaries, and Lantern
+Helper also bundles the stage 1 binary `lantern-takeover` (with
+`libxpf.dylib`). They are built from `Helpers/src` and copied into the app
+bundle as resources. On first use the app copies them into its own
+`Documents/State/Helpers` folder and marks them executable.
 
 The helper runs as the same user as the app (the mobile user). It does not
 switch to a root persona. When the app bundle is signed for install, the
@@ -16,6 +17,8 @@ keeping the helpers' existing entitlements.
 |---|---|
 | `lantern-helper` | Privileged operations: sign, install, swap, restore, list apps, clean uninstall. |
 | `lantern-coretrust` | Signing-only command line tool (Mach-O ad-hoc signing and CoreTrust multiple-signer bypass). Used by the helper and can be called directly. |
+| `lantern-takeover` | Stage 1 only (Lantern Helper bundle): kfd kernel step ported from TrollInstallerX, backs up and takes over a system app slot (default Tips), restores the backup. Needs `libxpf.dylib` next to it. |
+| `libxpf.dylib` | Ported TrollInstallerX xpf library loaded by `lantern-takeover` via `@loader_path`. |
 
 ## `lantern-helper` commands
 
@@ -141,6 +144,56 @@ marker. Used for clean uninstall.
 
 ```json
 {"ok":true,"bundleID":"com.example.app","removedAppPath":"...","removedDataPath":"..."}
+```
+
+### `version`
+
+```json
+{"ok":true,"version":"1.0.0"}
+```
+
+## `lantern-takeover` commands (Lantern Helper only)
+
+Runs the kernel step ported from TrollInstallerX (indirect kfd flow for arm64e
+on iOS 16.5.1 - 16.6.1), backs up a system app bundle into
+`<backup-dir>/<bundleID>-<UTCstamp>/<Name>.app`, and replaces the target
+executable with the Lantern Helper executable while keeping the target's
+identity, name and icons. Root access ends when the command exits.
+
+Every command prints one JSON object on stdout. Progress lines on stderr use
+`[step] <name> | ok=<0|1> | <detail>` and are copied into the attempt log.
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | Success |
+| 2 | Bad arguments |
+| 40 | Unsupported device (not arm64e or outside iOS 16.5.1 - 16.6.1) |
+| 41 | Kernelcache download/cache failed |
+| 42 | Patchfinder failed |
+| 43 | kfd init failed |
+| 45 | Target lookup or backup failed |
+| 46 | Swap or restore failed |
+
+### `takeover`
+
+```
+lantern-takeover takeover --target-bundle <bundleID> --helper-app <LanternHelper.app> --backup-dir <dir> --work-dir <dir> --kernel-cache <file> [--target-path <path>]
+```
+
+```json
+{"ok":true,"action":"takeover","mode":"kfd-landa-indirect","targetBundleID":"com.apple.tips","targetAppPath":"/Applications/Tips.app","backupPath":".../TipsBackup/com.apple.tips-<stamp>/Tips.app","installedExecutable":"Tips","helperBundleID":"com.lantern.helper","markerPath":"/Applications/Tips.app/.LanternTips","kernelCache":".../kernelcache"}
+```
+
+### `restore`
+
+```
+lantern-takeover restore --target-bundle <bundleID> --backup <backup.app> --work-dir <dir> --kernel-cache <file> [--target-path <path>]
+```
+
+```json
+{"ok":true,"action":"restore","targetBundleID":"com.apple.tips","targetAppPath":"/Applications/Tips.app","backupPath":".../Tips.app","restoredBundleID":"com.apple.tips","kernelCache":".../kernelcache"}
 ```
 
 ### `version`

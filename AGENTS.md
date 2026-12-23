@@ -32,7 +32,7 @@ Only serialize work when one task depends on another's output. Give each subagen
 - **Log every install attempt** as JSON lines, one file per attempt. Include input, environment, chosen path and reason, entitlements requested vs granted, each step's exit code and error text, and the outcome. Record the path of any matching crash or panic report.
 - **Rotate and cap log size.** Phone storage is limited.
 - **Provide a log export button** that produces one shareable file.
-- **No jailbreak function right now.** Don't add exploit code or a jailbreak launcher. This is an explicit decision.
+- **Jailbreak scope:** see "Scope update" below. Lantern may root the device only for the Tips replacement.
 - **No dry run and no safe mode.** Dopamine already has safe mode.
 - **Don't generate the app icon.** The user is making a 16-bit lantern icon themselves.
 
@@ -134,6 +134,51 @@ These are cloned in WSL under `~/lantern-reference/`. Read them to learn how thi
 - Before each push: check `git status` and the staged files. Confirm no build outputs, duplicate IPAs, signing material, generated identity headers, or `.xip` files are staged.
 - Commits still need `git user.name` and `user.email`. Don't push until both are set. Ask the user for them if they're missing.
 - Keep `docs/PROGRESS.md` updated with each push: commit hash, what changed, and what was released.
+## Install flow (authoritative)
+
+Lantern replaces TrollStore. It is never installed by TrollStore. The helper works in two stages.
+
+Stage 1: Lantern Helper takes over Tips.
+- Lantern Helper is installed with a normal signer (Apple ID, xtool, or Sideloadly).
+- It runs the kernel step ported from TrollInstallerX (`kfd`) to gain the access needed to write to Tips.
+- It replaces Tips with itself. Tips stays Tips as an app slot. Lantern Helper now occupies it as a system app, the same way TrollHelper occupies Tips.
+- Back up the original Tips bundle before the swap, and keep a restore action.
+
+Stage 2: Lantern Helper, now running as Tips, installs Lantern.
+- It installs `Lantern.ipa` the way TrollHelper installs TrollStore: the helper does the install, and Lantern is registered as a system app.
+- Lantern is installed with the CoreTrust path, with the ad-hoc fallback per app.
+- Lantern is not re-signed after install, so it keeps the entitlements it was built with.
+
+Open question: a normal-signed helper doesn't have the privileged entitlements TrollHelper had. Stage 1 depends on the kernel step providing that access. Before stage 2 is tested, confirm on the device that the Tips-occupying helper can register and install apps.
+
+Device test order (stock, empty phone only, after approval):
+a. Install Lantern Helper with the normal signer. Confirm it launches.
+b. Stage 1: run the kernel step and swap Tips with the helper. Confirm Tips is now the helper and a restore is possible.
+c. Stage 2: install Lantern through the Tips-occupying helper. Confirm Lantern launches.
+d. Swap Victim with Lantern, check Victim opens, then restore Victim.
+e. Only after that, swap Tips with Lantern.
+## Scope update (authoritative)
+
+"Jailbreak functions" means rooting the phone. Lantern may root the device, but only for the one job of installing Lantern into Tips.
+
+Allowed:
+- Lantern Helper, installed with a normal signer, runs the kernel step needed to write to Tips. The kernel code is ported from TrollInstallerX (`kfd`).
+- After the Tips swap, the root access ends. Lantern never leaves the device rooted.
+- The CoreTrust path and ad-hoc fallback described above.
+
+Not allowed:
+- A general jailbreak: no rootless bootstrap, no `/var/jb` setup, no Sileo or package managers, no tweak injection (ElleKit, Substrate, libhooker), no jailbreak detection bypass.
+- Any other exploit code not needed for the Tips swap.
+
+Test environment:
+- Lantern is not tested on the current phone. The current phone is already jailbroken and stays as it is.
+- Device testing happens only on a stock, empty phone, and only after the user approves the restore and the test.
+- TrollStore is uninstalled by the user, after the IPAs are built.
+
+Credit (required):
+- TrollInstallerX by alfiecg24, MIT License, commit 863f3b7 (reference clone: `~/lantern-reference/TrollInstallerX`).
+- Any ported code keeps the MIT copyright notice. Add a `THIRD_PARTY_NOTICES.md` in the Lantern repo and credit TrollInstallerX in the app's About screen and README.
+- This is an explicit exception to the no-copy rule for TrollInstallerX only. Still no copying from SideStore (AGPL-3.0). For TrollStore, check the LICENSE in its clone and get approval before copying anything.
 ## Background knowledge
 
 - An `.ipa` is a zip archive. The app bundle sits at `Payload/<Name>.app`, with `Info.plist`, the main binary, frameworks, and resources inside.

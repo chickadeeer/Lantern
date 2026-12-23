@@ -111,7 +111,77 @@ while building, and questions that still need the user's answer.
   build script is `lantern-manifest.json` with `"version": 1` and an `apps`
   array (`name`, `asset`, `sha256`, `bundleID`, optional `targetBundleID`).
 
+### Two-stage flow (Lantern Helper)
+
+- **Scope**: per the authoritative sections in `AGENTS.md`, Lantern Helper
+  takes over Tips first (stage 1), then installs Lantern from the Tips slot
+  (stage 2). Rooting is limited to the one kernel step needed to write into
+  Tips; after the swap the root access ends. No rootless bootstrap, no
+  `/var/jb` setup, no package manager, no tweak injection, no jailbreak
+  detection bypass, no other exploit code.
+- **Port source**: only TrollInstallerX by alfiecg24 (MIT License, commit
+  `863f3b7`, reference clone `~/lantern-reference/TrollInstallerX`) is copied
+  into `Helpers/exploit/tix/` (`kfd/`, `libjailbreak/` subset, `patchfinder/`,
+  `External/include`, prebuilt `External/lib/{libxpf.dylib,libgrabkernel2.a,libpartial.a}`,
+  `LICENSE.md`, `PROVENANCE.md`). Only the indirect flow (kfd
+  `krw_init_landa` + patchfinder + vnode redirect) is used, which matches the
+  arm64e iOS 16.5.1 - 16.6.1 range. No PPL bypass or dmaFail is used. No code
+  is copied from SideStore (AGPL-3.0) or TrollStore. The MIT notice is kept
+  in the ported files and in `THIRD_PARTY_NOTICES.md`; TrollInstallerX and kfd
+  are credited in `README.md`, the Lantern About screen and Lantern Helper's
+  About section.
+- **`lantern-takeover`** (`Helpers/src/lantern-takeover.m`, bundled only in
+  Lantern Helper): commands `version`, `takeover`, `restore`; one JSON object
+  on stdout; `[step] name | ok=N | detail` lines on stderr that the Swift
+  layer records into the attempt log; exit codes 2 bad args, 40 unsupported
+  device, 41 kernelcache failure, 42 patchfinder failure, 43 kfd failure, 45
+  target/backup failure, 46 swap failure. The kernel step only lifts the
+  sandbox for the process with `mac_label_set`; it does not change uid or
+  leave root active. Kernelcache is downloaded by `grab_kernelcache`
+  (`libgrabkernel2`) to `Documents/State/kernelcache`. The tool vnode-redirects
+  a work directory onto the target app bundle (default `/Applications/Tips.app`,
+  or a resolved `--target-path`).
+- **Tips takeover**: before the swap the complete original bundle is copied to
+  `Documents/State/TipsBackup/<bundleID>-<UTCstamp>/Tips.app`. The target's
+  `Info.plist` keeps Tips identity, name and icons, while the helper's UI keys
+  are merged in when missing; the target executable is replaced with the
+  `LanternHelper` executable; `lantern-helper`, `lantern-coretrust`,
+  `lantern-takeover` and `libxpf.dylib` are copied into the target bundle so
+  stage 2 works from the Tips slot; a `.LanternTips` marker is written. Restore
+  copies the backup back with the same kernel step and removes the marker. The
+  takeover record is saved to `Documents/State/tips-takeover.json` and removed
+  after a successful restore. `libxpf.dylib` is linked with `@loader_path`, so
+  it must sit next to `lantern-takeover` (it does in both bundles/folders).
+- **Stage 2**: `HelperModel.confirmInstallLantern` writes
+  `Documents/State/bootstrap.done` before installing so `InstallerPolicy` uses
+  CoreTrust first with ad-hoc fallback per app, then calls the same
+  `InstallerEngine`/helper install path. Lantern is not re-signed after
+  install. The user must pick the verified `Lantern.ipa` (`com.lantern.installer`)
+  from the release screen first.
+- **Helper entitlements**: `lantern-takeover` is ad-hoc signed with an empty
+  entitlements plist (`Helpers/entitlements/lantern-takeover.plist`). Normal
+  signers strip privileged entitlements from the other helpers; stage 1 relies
+  on the kernel step and stage 2 relies on running from the Tips slot. This is
+  unverified on device.
+- **Test order** (only on a stock, empty phone after user approval): normal
+  signer install of Lantern Helper → stage 1 + restore check → stage 2 install
+  of Lantern → Victim swap/restore → Tips swap with Lantern. The current
+  jailbroken phone is not touched.
+- **Credits**: `THIRD_PARTY_NOTICES.md` added; About screens in both apps and
+  the README credit TrollInstallerX (MIT) and kfd.
+
 ## Build notes (WSL)
+
+- **Exploit build outputs and staging stay in WSL**: Windows Defender
+  quarantines kfd objects and `lantern-takeover` written under `/mnt/c`
+  (`Invalid argument`, then the file disappears). `build-helpers.sh` builds the
+  exploit objects and `lantern-takeover` in `~/.cache/lantern-exploit-build`;
+  `build-all.sh` stages the whole xtool project in
+  `~/.cache/lantern-build/Lantern` (folder name must stay `Lantern`: the
+  helper package depends on package identity `Lantern`), builds there, and
+  writes only the IPAs, checksums and manifest to `../LanternIPAs`. The stage
+  copy must include `Tests/` and `LanternHelper/Tests/` because SwiftPM checks
+  the declared test target paths even for app builds.
 
 - `xtool dev build -c release --ipa` packages with the system `zip` tool, which
   is not installed. A user-level `zip` shim (Python zipfile) lives at
@@ -127,11 +197,17 @@ while building, and questions that still need the user's answer.
 
 ## Current status
 
-- Root package: 69 Linux tests pass (`swift test`).
+- Root package: 78 Linux tests pass (`swift test`, includes
+  `TipsTakeoverTests`).
 - Helper package: 4 Linux tests pass.
-- Both helpers build and are bundled in both IPAs. `bash scripts/build-all.sh`
-  builds helpers, both IPAs, checks helper presence, and copies outputs plus
-  checksums and manifest to `LanternIPAs`.
+- Stage 1 kernel step ported from TrollInstallerX builds into
+  `lantern-takeover` (arm64 Mach-O, links `@loader_path/libxpf.dylib`), bundled
+  in Lantern Helper only. `bash scripts/build-all.sh` builds helpers, both
+  IPAs, checks helper presence, and copies outputs plus checksums and manifest
+  to `LanternIPAs`.
+- No device test of stage 1 or stage 2 yet; the current phone is not touched.
+  Device tests wait for the user's approval of the restore and the test plan
+  on a stock, empty phone.
 - No on-device run yet: no USB device is visible to WSL (`xtool devices` waits).
   Helper runtime behavior (MCM/LS registration, CoreTrust template extraction,
   CoreTrust multiple-signer validation, ad-hoc custom trust, swaps, restores,

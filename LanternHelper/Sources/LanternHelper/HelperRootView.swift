@@ -16,6 +16,8 @@ struct HelperRootView: View {
                     }
                 }
 
+                stageOneSection
+                stageTwoSection
                 releaseSection
                 downloadSection
                 if let inspection = model.inspection {
@@ -27,6 +29,7 @@ struct HelperRootView: View {
                     resultSection(report)
                 }
                 logSection
+                aboutSection
             }
             .navigationTitle("Lantern Helper")
             .onAppear {
@@ -44,6 +47,179 @@ struct HelperRootView: View {
             } message: {
                 Text("Lantern Helper will back up the original \(model.effectiveTargetBundleID) bundle first, then replace it with the verified IPA. CoreTrust is tried first; ad-hoc is the fallback. Restart the app or respring to see the change.\n\nTest on the Victim app before any real system app.")
             }
+            .confirmationDialog(
+                "Back up Tips and take over Tips?",
+                isPresented: $model.showTakeoverConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Back up and take over Tips", role: .destructive) {
+                    model.confirmTakeoverTips()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Stage 1 runs the kfd kernel step to write into Tips. It backs up the complete original Tips bundle first, then puts Lantern Helper into the Tips slot. Root access ends when the step finishes. Tips stays the Tips slot. No general jailbreak is added.")
+            }
+            .confirmationDialog(
+                "Restore the original Tips?",
+                isPresented: $model.showRestoreTipsConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Restore original Tips", role: .destructive) {
+                    model.confirmRestoreTips()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This copies the saved original Tips bundle back over the Tips slot.")
+            }
+            .confirmationDialog(
+                "Install Lantern?",
+                isPresented: $model.showInstallLanternConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Install Lantern") {
+                    model.confirmInstallLantern()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The helper installs the verified Lantern.ipa through the CoreTrust path, with the ad-hoc fallback per app. Lantern is not re-signed after install, so it keeps the entitlements it was built with.")
+            }
+        }
+    }
+
+    // MARK: Stage 1 - take over Tips
+
+    @ViewBuilder
+    private var stageOneSection: some View {
+        Section {
+            if model.isRunningAsTips {
+                Label("Running as Tips (system app slot)", systemImage: "checkmark.seal.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+            }
+            if let record = model.takeoverRecord, record.isActive {
+                LabeledContent("State", value: "Lantern Helper occupies Tips")
+                LabeledContent("Target", value: record.targetBundleID)
+                LabeledContent("Installed executable", value: record.installedExecutable)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Backup").font(.caption).foregroundStyle(.secondary)
+                    Text(record.backupPath).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                }
+                Button(role: .destructive) {
+                    model.requestRestoreTips()
+                } label: {
+                    Label("Restore original Tips from backup", systemImage: "arrow.uturn.backward.circle")
+                }
+                .disabled(!model.canRestoreTips)
+            } else {
+                Text("Tips is not taken over yet. Stage 1 backs up Tips, runs the kfd kernel step, and puts Lantern Helper into the Tips slot.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button {
+                    model.requestTakeoverTips()
+                } label: {
+                    Label("Back up Tips and take over Tips", systemImage: "wrench.and.screwdriver")
+                        .font(.body.weight(.semibold))
+                }
+                .disabled(!model.canTakeoverTips)
+                if !model.takeoverExecutableAvailable {
+                    Label("lantern-takeover is not available in the app bundle.", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
+            if let report = model.takeoverReport, report.action == "takeover" {
+                takeoverResult(report)
+            }
+        } header: {
+            Text("Stage 1 · Take over Tips")
+        } footer: {
+            Text("Runs the kernel step ported from TrollInstallerX to write into Tips. The original Tips bundle is backed up first, and restore is always available. Root access ends when the step finishes; Lantern adds no general jailbreak. Reopen Tips to continue with stage 2.")
+        }
+    }
+
+    @ViewBuilder
+    private func takeoverResult(_ report: TipsTakeoverReport) -> some View {
+        LabeledContent("Outcome", value: report.outcome.rawValue.capitalized)
+        if let record = report.record ?? model.takeoverRecord {
+            LabeledContent("Backup", value: URL(fileURLWithPath: record.backupPath).lastPathComponent)
+        }
+        if let error = report.errorMessage {
+            Text(error).font(.caption).foregroundStyle(.red)
+        }
+        DisclosureGroup("Steps (\(report.steps.count))") {
+            ForEach(Array(report.steps.enumerated()), id: \.offset) { _, step in
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: step.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                        .foregroundStyle(step.ok ? .green : .red)
+                        .font(.caption)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(step.name).font(.caption.monospaced())
+                        if let detail = step.detail, !detail.isEmpty {
+                            Text(detail).font(.caption2).foregroundStyle(.secondary)
+                        }
+                        if let err = step.errorText, !err.isEmpty {
+                            Text(err).font(.caption2).foregroundStyle(.red)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Stage 2 - install Lantern
+
+    @ViewBuilder
+    private var stageTwoSection: some View {
+        Section {
+            if model.isLanternIPASelected && model.verified != nil {
+                Button {
+                    model.requestInstallLantern()
+                } label: {
+                    Label("Install Lantern (CoreTrust first, ad-hoc fallback)", systemImage: "arrow.down.app.fill")
+                        .font(.body.weight(.semibold))
+                }
+                .disabled(!model.canInstallLantern)
+            } else {
+                Text("Download and verify Lantern.ipa from the release above first. Stage 2 installs that verified IPA as Lantern.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if let report = model.installReport {
+                LabeledContent("Outcome", value: report.outcome.rawValue.capitalized)
+                if let used = report.usedPath {
+                    LabeledContent("Install path", value: used.displayName)
+                }
+                if let error = report.errorMessage {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                }
+                if model.installReport?.outcome == .success {
+                    Text("Lantern is installed and was not re-signed after install.")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+            }
+        } header: {
+            Text("Stage 2 · Install Lantern")
+        } footer: {
+            Text("Lantern Helper, running as Tips, installs Lantern through the CoreTrust path with the ad-hoc fallback per app. Lantern is not re-signed after install, so it keeps the entitlements it was built with.")
+        }
+    }
+
+    // MARK: About
+
+    @ViewBuilder
+    private var aboutSection: some View {
+        Section {
+            LabeledContent("Lantern Helper", value: DeviceEnvironment.appVersion)
+            Text(LanternCredits.stageOneNotice)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Link("TrollInstallerX on GitHub", destination: LanternCredits.trollInstallerXURL)
+                .font(.caption)
+            Link("kfd on GitHub", destination: LanternCredits.kfdURL)
+                .font(.caption)
+        } header: {
+            Text("About and credits")
         }
     }
 
