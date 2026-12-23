@@ -184,6 +184,41 @@ the user approved the name `chickadeeer`).
     and the `xtool/` and `LanternHelper/xtool/` folders. The single current
     copies stay in `LanternIPAs` only.
   - What was released: none (source push only).
+- **2026-12-23 — `chickadeeer/Lantern`**
+  - Push: `main` at commit `f4fc9bf` (full: `f4fc9bfe6d422b9657b916e766dd510fa0258502`),
+    message "Add two-stage Tips takeover with TrollInstallerX kernel step and
+    credits".
+  - What changed: stage 1 kernel step ported from TrollInstallerX (MIT, commit
+    `863f3b7`) under `Helpers/exploit/tix/` with `LICENSE.md` and
+    `PROVENANCE.md`; new `Helpers/src/lantern-takeover.m` and empty
+    `Helpers/entitlements/lantern-takeover.plist`; `scripts/build-helpers.sh`
+    and `scripts/build-all.sh` (WSL cache staging, stage 1 resources in
+    Lantern Helper); `Sources/LanternCore/{TipsTakeover.swift,Credits.swift}`
+    and `LogStore.startCustomAttempt`; `HelperProtocol` takeover/restore
+    commands and optional stage 1 helper install; Lantern Helper stage 1/2 UI
+    and About; Lantern `AboutView`; `Tests/LanternCoreTests/TipsTakeoverTests.swift`;
+    `THIRD_PARTY_NOTICES.md`, `README.md`, updated docs and `AGENTS.md` scope
+    text.
+  - Checked before committing: no build outputs, no own binaries, no IPA, no
+    generated identity header, no signing material and no `.xip`. The only
+    binary files committed are the unmodified prebuilt third-party libraries
+    vendored from TrollInstallerX (`libxpf.dylib`, `libgrabkernel2.a`,
+    `libpartial.a`) needed to build `lantern-takeover`.
+  - What was released: none (source push only).
+- **2026-12-23 — `chickadeeer/LanternIPAs`**
+  - Push: `main` at commit `050148f` (full: `050148f31545c17ce4c172a93d532b72cf4bd5bd`),
+    message "Release Lantern 1.1.0 and Lantern Helper 1.1.0 IPAs".
+  - What changed: rebuilt `Lantern.ipa` (909,260 B, SHA-256
+    `46799a19bf925b7d4333908687e0bc77c5443b4c7e516cf25c1becc0346ee0b0`) and
+    `LanternHelper.ipa` (946,364 B, SHA-256
+    `24cb928dcf3319f306eea79df0974bf24e0a7f7c9904bd88f7df2bad11e158cb`, now
+    with `lantern-takeover` and `libxpf.dylib`), plus `.sha256` files and
+    `lantern-manifest.json`.
+  - What was released: GitHub release `v1.1.0` ("Lantern 1.1.0", marked
+    latest) at https://github.com/chickadeeer/LanternIPAs/releases/tag/v1.1.0
+    with all five assets. Release notes state that stage 1/2 are not device
+    tested, that tests wait for a stock empty phone after approval, and credit
+    TrollInstallerX (MIT) and kfd.
 - **2026-12-23 — `chickadeeer/Lantern` (log update)**
   - This file is updated in a follow-up commit that records the pushes above.
     See the repo history for its hash.
