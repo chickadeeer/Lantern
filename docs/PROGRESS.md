@@ -51,7 +51,8 @@ Running log of what is built, what passes, what fails, and what needs the user.
   - Both IPAs are unsigned. Both contain `Payload/<App>.app/lantern-helper` and
     `lantern-coretrust` with executable permissions, plus `Info.plist`.
   - Copies of both IPAs, `.sha256` files and `lantern-manifest.json` are in
-    `C:\Users\Chickadee\Downloads\LanternIPAs` (not committed, not pushed).
+    `C:\Users\Chickadee\Downloads\LanternIPAs`, committed, pushed and
+    published as release `v1.0.0`.
 
 ### Passes
 
@@ -83,27 +84,55 @@ Running log of what is built, what passes, what fails, and what needs the user.
 - `chickadeeer/LanternIPAs` has no release yet. The Helper's release screen
   will show an error until the user publishes one; the direct URL + SHA-256
   fallback works in the meantime.
-- No git commit has been made (waiting for git name and email); nothing has
-  been pushed to either repo.
+- Both repos are pushed and release `v1.0.0` is published. See the push and
+  release log below.
 
 ### Needs the user
 
-1. **Git identity:** send `user.name` and `user.email` so changes can be
-   committed locally.
-2. **Approval to push:** review the uncommitted work, then approve pushing
-   `chickadeeer/Lantern` and publishing a release in `chickadeeer/LanternIPAs`
-   with `Lantern.ipa`, `LanternHelper.ipa`, their `.sha256` files and
-   `lantern-manifest.json`.
-3. **Device test:** connect the iPhone SE 2 (iOS 16.6.1, rootless) and install
+1. **Device test:** connect the iPhone SE 2 (iOS 16.6.1, rootless) and install
    the IPAs. Test order: install Lantern (first install is ad-hoc), check
    `list-apps`/Victim, swap Victim with Lantern Helper, verify Victim opens,
    then test Tips. Check log export if anything fails.
-4. **App icon:** still needed; no icon is generated.
-5. **Helper entitlements review:** the helper binaries carry privileged
+2. **App icon:** still needed; no icon is generated.
+3. **Helper entitlements review:** the helper binaries carry privileged
    entitlements (listed in `docs/DECISIONS.md`) because they perform container
    and LaunchServices operations. The main apps request none. If the phone's
    jailbreak/install path does not accept these for helpers, we need to adjust
    the helper signing or spawn approach.
+
+## Push and release log
+
+Git identity is set locally in both repos to `chickadeeer` and
+`223742328+chickadeeer@users.noreply.github.com` (GitHub no-reply address;
+the user approved the name `chickadeeer`).
+
+- **2026-12-23 — `chickadeeer/LanternIPAs`**
+  - Push: `main` at commit `8b5ba47` (full: `8b5ba470f96dbe395abaa673297235463fc71e97`),
+    message "Release Lantern 1.0.0 and Lantern Helper 1.0.0 IPAs".
+  - What changed: first commit on `main`. Added `Lantern.ipa`,
+    `LanternHelper.ipa`, their `.sha256` files and `lantern-manifest.json`.
+  - What was released: GitHub release `v1.0.0` ("Lantern 1.0.0", marked
+    latest) at https://github.com/chickadeeer/LanternIPAs/releases/tag/v1.0.0
+    with assets `Lantern.ipa` (849,957 B), `LanternHelper.ipa` (692,036 B),
+    `Lantern.ipa.sha256`, `LanternHelper.ipa.sha256` and
+    `lantern-manifest.json`. Both IPAs remain unsigned.
+- **2026-12-23 — `chickadeeer/Lantern`**
+  - Push: `main` at commit `33b5092` (full: `33b50923cc6c65020a3cce2361eaf5951b12f7f8`),
+    message "Build Lantern app and Lantern Helper with bundled signing helpers".
+  - What changed: first commit on `main`. Added the full source: SwiftPM
+    packages (`Sources/`, `Tests/`, `Package.swift`, `xtool.yml`), helper
+    source and entitlement plists (`Helpers/`), the `LanternHelper/` app
+    package, build scripts, `AGENTS.md`, `.gitignore` and `docs/`.
+    Committed tree has no build output, no IPA, no helper binaries, no
+    generated identity header and no `.xip`.
+  - Before this commit, duplicate outputs were deleted from the project root
+    (`Lantern.ipa`, `LanternHelper.ipa`, their `.sha256`, `lantern-manifest.json`)
+    and the `xtool/` and `LanternHelper/xtool/` folders. The single current
+    copies stay in `LanternIPAs` only.
+  - What was released: none (source push only).
+- **2026-12-23 — `chickadeeer/Lantern` (log update)**
+  - This file is updated in a follow-up commit that records the pushes above.
+    See the repo history for its hash.
 
 ## Earlier status (first scaffold)
 

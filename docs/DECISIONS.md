@@ -136,7 +136,7 @@ while building, and questions that still need the user's answer.
   Helper runtime behavior (MCM/LS registration, CoreTrust template extraction,
   CoreTrust multiple-signer validation, ad-hoc custom trust, swaps, restores,
   uninstalls) is implemented but unverified on iOS 16.6.1.
-- No commit yet (waiting for git name/email) and no push until user approval.
+- Both repos are pushed (`chickadeeer/Lantern` `main`, `chickadeeer/LanternIPAs` `main`) and release `v1.0.0` is published in `LanternIPAs`. Git identity is set locally to `chickadeeer` and the GitHub no-reply address `223742328+chickadeeer@users.noreply.github.com`. Duplicate build outputs were removed from the project root, `xtool/` and `LanternHelper/xtool/` before the first commit; only the copies in `LanternIPAs` remain. See `docs/PROGRESS.md` for the push log.
 
 ## Open questions
 
