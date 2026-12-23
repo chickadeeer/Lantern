@@ -247,6 +247,42 @@ the user approved the name `chickadeeer`).
   - This file is updated in a follow-up commit that records the pushes above.
     See the repo history for its hash.
 
+- **2026-12-23 — `chickadeeer/Lantern`**
+  - Push: `main` at commit `5b5ebd0` (full: `5b5ebd0e9a602e13e5239f8a88b5b433b6c2a3cf`),
+    message "Add arm64e slice to lantern-takeover and device test checklist".
+  - What changed: `lantern-takeover` now builds as a universal arm64 + arm64e
+    binary (arm64e linked with LLVM 24 `ld64.lld`; `scripts/fetch-lld24.sh`,
+    `scripts/fat_macho.py`, `scripts/build-helpers.sh`, `scripts/build-all.sh`
+    slice checks; exploit outputs stay in `~/.cache/lantern-exploit-build`).
+    `lantern-takeover.m` logs the backup item count / `infoPlist=1` and a
+    read-back `plist_merge` step. Tips-slot restore record is rebuilt from
+    `.LanternTips` (`TipsTakeoverRecord.fromMarker`, `HelperModel`, test).
+    README has the antivirus false-positive note and LLVM 24 build step;
+    new `docs/DEVICE_TEST_CHECKLIST.md`; updated `docs/DECISIONS.md`,
+    `docs/HELPER_CONTRACT.md` and this file.
+  - Checked before committing: no build outputs, no own binaries, no IPA, no
+    generated identity header, no signing material and no `.xip`. `~/.local`
+    LLVM 24 files and all exploit build outputs are outside the repo.
+  - What was released: none (source push only).
+- **2026-12-23 — `chickadeeer/LanternIPAs`**
+  - Push: `main` at commit `7c9b44d` (full: `7c9b44d10d2997ac9405ce340fcdc28860b59f8a`),
+    message "Update Lantern 1.1.0 pre-release IPAs with arm64e takeover".
+  - What changed: rebuilt `Lantern.ipa` (909,804 B, SHA-256
+    `59ad4ead30120ad83a7f9a5e966dac1d2741087e8c2ee6bbcd457be89fde8975`) and
+    `LanternHelper.ipa` (1,034,667 B, SHA-256
+    `a7c968502521bf5c04377825c17ad29364f150457cd5503faa4c4a0f44f9e9f8`, with
+    universal `lantern-takeover`, 534,548 B), plus `.sha256` files and
+    `lantern-manifest.json`.
+  - Release change: release `v1.1.0` was marked **pre-release** (`isPrerelease:
+    true`, `isLatest: false`) pending the device test; `v1.0.0` is still the
+    marked latest release. The five `v1.1.0` assets were replaced in place
+    (`gh release upload --clobber`) and the notes now state pre-release status,
+    the new hashes, the arm64e slice, the antivirus false-positive note and the
+    device test checklist. No new release was published.
+- **2026-12-23 — `chickadeeer/Lantern` (log update)**
+  - This file is updated in a follow-up commit that records the push above and
+    the release change. See the repo history for its hash.
+
 ## Earlier status (first scaffold)
 
 - Core modules and SwiftUI tabs built; 39 Linux tests passed; unsigned
