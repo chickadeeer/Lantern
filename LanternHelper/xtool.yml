@@ -1,0 +1,6 @@
+version: 1
+bundleID: com.lantern.helper
+product: LanternHelper
+resources:
+  - Resources/lantern-helper
+  - Resources/lantern-coretrust

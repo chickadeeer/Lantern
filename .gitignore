@@ -1,0 +1,30 @@
+# Build outputs: the IPA goes to chickadeeer/LanternIPAs, not this repo
+*.ipa
+.build/
+.swiftpm/
+.xtool/
+.bsp/
+Payload/
+*.xip
+# Signing material and credentials
+*.p12
+*.mobileprovision
+*.cer
+*.pem
+*.key
+.env
+# Generated helper binaries and build outputs
+Helpers/build/
+Resources/
+LanternHelper/Resources/
+LanternHelper/xtool/
+LanternHelper/.build/
+Helpers/entitlements/*.mobileprovision
+# Release files produced in the LanternIPAs repo
+*.ipa.sha256
+lantern-manifest.json
+# Generated and local-only build state (includes the generated signer identity)
+Helpers/build/
+xtool/
+.xtool-tmp/
+.freebuff/
